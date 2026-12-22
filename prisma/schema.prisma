@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  RESTAURANT_ADMIN
+  CASHIER
+  CHEF
+  COURIER
+}
+
+enum Currency {
+  UZS
+  USD
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  ON_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+}
+
+enum PaymentProvider {
+  INTERNAL
+  PAYME
+  CLICK
+  STRIPE
+}
+
+enum TransactionStatus {
+  COMPLETED
+  PENDING
+  FAILED
+}
+
+enum CalendarEventType {
+  RESERVATION
+  ORDER_SCHEDULE
+  KITCHEN_DELIVERY
+}
+
+enum ChatSenderType {
+  CUSTOMER
+  STAFF
+}
+
+model Restaurant {
+  id            String             @id @default(cuid())
+  name          String
+  slug          String             @unique
+  currency      Currency           @default(UZS)
+  timezone      String             @default("Asia/Tashkent")
+  isActive      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  users         User[]
+  categories    Category[]
+  menuItems     MenuItem[]
+  orders        Order[]
+  wallet        Wallet?
+  calendarEvents CalendarEvent[]
+  conversations ChatConversation[]
+}
+
+model User {
+  id           String        @id @default(cuid())
+  restaurantId String?
+  restaurant   Restaurant?   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  email        String        @unique
+  passwordHash String
+  fullName     String
+  role         Role
+  createdAt    DateTime      @default(now())
+  deliveries   Order[]       @relation("CourierOrders")
+  chatMessages ChatMessage[]
+
+  @@index([restaurantId])
+}
+
+model Category {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  sortOrder    Int        @default(0)
+  menuItems    MenuItem[]
+
+  @@index([restaurantId])
+}
+
+model MenuItem {
+  id           String      @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  categoryId   String
+  category     Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name         String
+  description  String      @default("")
+  price        Int
+  imageUrl     String      @default("")
+  isAvailable  Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  orderItems   OrderItem[]
+
+  @@index([restaurantId])
+  @@index([categoryId])
+}
+
+model Order {
+  id                String             @id @default(cuid())
+  restaurantId      String
+  restaurant        Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderNumber       String
+  customerName      String
+  customerPhone     String
+  courierId         String?
+  courier           User?              @relation("CourierOrders", fields: [courierId], references: [id], onDelete: SetNull)
+  status            OrderStatus        @default(PENDING)
+  totalAmount       Int
+  scheduledAt       DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  items             OrderItem[]
+  walletTransaction WalletTransaction?
+  calendarEvents    CalendarEvent[]
+
+  @@unique([restaurantId, orderNumber])
+  @@index([restaurantId, status])
+  @@index([restaurantId, createdAt])
+}
+
+model OrderItem {
+  id         String   @id @default(cuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  quantity   Int
+  unitPrice  Int
+
+  @@index([orderId])
+}
+
+model Wallet {
+  id           String              @id @default(cuid())
+  restaurantId String              @unique
+  restaurant   Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  balance      Int                 @default(0)
+  currency     Currency            @default(UZS)
+  updatedAt    DateTime            @updatedAt
+  transactions WalletTransaction[]
+}
+
+model WalletTransaction {
+  id        String            @id @default(cuid())
+  walletId  String
+  wallet    Wallet            @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  orderId   String?           @unique
+  order     Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type      TransactionType
+  amount    Int
+  provider  PaymentProvider   @default(INTERNAL)
+  status    TransactionStatus @default(COMPLETED)
+  note      String            @default("")
+  createdAt DateTime          @default(now())
+
+  @@index([walletId, createdAt])
+}
+
+model CalendarEvent {
+  id           String            @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderId      String?
+  order        Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type         CalendarEventType
+  title        String
+  guestCount   Int?
+  startsAt     DateTime
+  endsAt       DateTime
+  status       String            @default("SCHEDULED")
+  createdAt    DateTime          @default(now())
+
+  @@index([restaurantId, startsAt])
+}
+
+model ChatConversation {
+  id           String        @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customerName String
+  customerRef  String
+  status       String        @default("OPEN")
+  updatedAt    DateTime      @updatedAt
+  createdAt    DateTime      @default(now())
+  messages     ChatMessage[]
+
+  @@index([restaurantId, updatedAt])
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderType     ChatSenderType
+  senderId       String?
+  sender         User?            @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  body           String
+  createdAt      DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
+}

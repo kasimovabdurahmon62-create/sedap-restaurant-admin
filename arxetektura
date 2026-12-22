@@ -1,0 +1,126 @@
+# Sedap — Ko‘p restoranli restoran boshqaruv paneli arxitekturasi
+
+AI faqat tasdiqlangan qarorlarni talab deb qabul qilsin.
+
+## 1. Maqsad va chegaralar
+
+- **Kim uchun va qanday muammoni hal qiladi?** Ko‘p restoranli platforma (Multi-tenant SaaS / yetkazib berish agregatori) doirasidagi restoran adminlari, xodimlar (oshpaz, kassir, kuryer) va platforma super admini uchun buyurtmalar, menyu, moliya, bronlar va mijozlar bilan muloqotni Sedap UI uslubidagi yagona boshqaruv panelida (Light/Dark rejimda) markazlashtiradi.
+- **Birinchi versiyada (v1) foydalanuvchi bajara oladigan asosiy amallar:**
+  1. Buyurtmalarni boshqarish (ro‘yxat, tafsilot, rolga mos status o‘zgartirish).
+  2. Menyu va taomlarni boshqarish (taom qo‘shish, tahrirlash, kategoriyalash, mavjudlikni belgilash).
+  3. Moliya/Hamyon (ichki balans va tranzaksiyalar tarixi), Kalendar (buyurtmalar jadvali, stol bronlari, oshxona/yetkazish tadbirlari), real-time Chat (mijoz va admin yozishmasi) hamda Sedap bosh sahifasidagi asosiy Dashboard (KPI kartalar va Recharts grafiklari) bilan ishlash.
+- **Hozircha qilinmaydi —** Ombor (sklad) va xomashyo hisobi; real to‘lov tizimlari (Payme, Click, Stripe) orqali haqiqiy pul yechish (lekin Wallet arxitekturasi keyinchalik ulashga tayyor adapter interfeysi bilan quriladi); kuryerlar uchun jonli GPS xarita va alohida mobil ilova.
+- **Mavjud imkoniyatlar —** To‘liq v1 ilova qurilgan va ishga tushirilgan: [src/app/](file:///c:/Users/user/Desktop/Новая%20папка%20%282%29/src/app), [src/features/](file:///c:/Users/user/Desktop/Новая%20папка%20%282%29/src/features), [src/server/](file:///c:/Users/user/Desktop/Новая%20папка%20%282%29/src/server), [services/ws/](file:///c:/Users/user/Desktop/Новая%20папка%20%282%29/services/ws), [prisma/schema.prisma](file:///c:/Users/user/Desktop/Новая%20папка%20%282%29/prisma/schema.prisma) va [start-sedap.bat](file:///c:/Users/user/Desktop/Новая%20папка%20%282%29/start-sedap.bat).
+- **Rejadagilar —** v2 bosqichida real to‘lov shlyuzlari (`PAYME`, `CLICK`, `STRIPE`) integratsiyasi va ishlab chiqarishda PostgreSQL muhitiga o‘tkazish.
+
+## 2. Texnologiyalar va ishga tushirish
+
+| Qism | Tanlov va versiya | Nega tanlandi | Sozlama fayli |
+| --- | --- | --- | --- |
+| Interfeys | Next.js 15 (App Router, TypeScript), Tailwind CSS, Recharts | Sedap Light/Dark UI, jonli aura/animatsiyalar, KPI grafiklari | `package.json`, `next.config.ts`, `tsconfig.json`, `tailwind.config.ts` |
+| Server | Next.js API Routes, Auth.js (NextAuth v5), alohida Node.js + Socket.IO servisi (`services/ws`) | Yagona TypeScript ekotizimi; Auth.js sessiyasi va Socket.IO orqali real-time Chat uchun | `src/auth.ts`, `src/auth.config.ts`, `src/app/api/**`, `services/ws/package.json` |
+| Ma’lumotlar bazasi | SQLite (`file:./dev.db` lokal tezkor start) / PostgreSQL (`docker-compose.yml`) + Prisma ORM | Multi-tenant relyatsion ma’lumotlar, tranzaksion yaxlitlik (Order/Wallet); Docker’siz muhitda darhol ishlashi uchun SQLite | `docker-compose.yml`, `prisma/schema.prisma`, `.env` |
+
+- **O‘rnatish va ishga tushirish:**
+  1. Tezkor ishga tushirish: `start-sedap.bat` ni bosing (yoki `npm.cmd run start` + `npm.cmd --prefix services/ws run start`).
+  2. Bazani qayta tiklash/seed qilish: `npx.cmd prisma db push` va `npm.cmd run db:seed`.
+  3. PostgreSQL (Docker) ishlatilganda: `docker compose up -d` va `prisma/schema.prisma` da `provider = "postgresql"`.
+- **Muhit o‘zgaruvchilari:**
+  - `DATABASE_URL` — PostgreSQL ulanish manzili.
+  - `AUTH_SECRET` — Auth.js sessiya/JWT imzolash kaliti.
+  - `AUTH_URL` — Ilovaning bazaviy URL manzili.
+  - `WS_PORT` — WebSocket servisi (`services/ws`) ishlaydigan port.
+  - `NEXT_PUBLIC_WS_URL` — Brauzerdan Socket.IO ga ulanish manzili.
+  - `WS_INTERNAL_SECRET` — Next.js backend va `services/ws` o‘rtasidagi ichki autentifikatsiya kaliti.
+
+## 3. Modullar va bog‘lanishlar
+
+| Papka | Vazifasi | Chegarasi |
+| --- | --- | --- |
+| `src/app/` | Next.js App Router sahifalari (Dashboard, Orders, Menu, Wallet, Calendar, Chat, Login) va API Route handlerlari | `src/features/*` va `src/server/*` ni chaqiradi; biznes mantiqni sahifa komponenti ichida yozmaydi |
+| `src/features/analytics/` | Sedap bosh sahifasi: KPI kartalar, Recharts grafiklari | `src/shared/` va faqat o‘qish (read-only) API laridan foydalanadi |
+| `src/features/orders/` | Buyurtmalar ro‘yxati, tafsiloti, status o‘zgartirish interfeysi | `src/shared/` va orders API dan foydalanadi |
+| `src/features/menu/` | Taomlar va kategoriyalar CRUD formasi, mavjudlik boshqaruvi | `src/shared/` va menu API dan foydalanadi |
+| `src/features/wallet/` | Hamyon balansi, tranzaksiyalar jadvali, kelajakdagi to‘lov shlyuzi UI | `src/shared/` va wallet API dan foydalanadi; buyurtma ichki mantiqiga kirmaydi |
+| `src/features/calendar/` | Stol bronlari, rejalashtirilgan buyurtmalar va oshxona/yetkazish jadvali | `src/shared/` va calendar API dan foydalanadi |
+| `src/features/chat/` | Real-time chat oynasi, Socket.IO mijoz ulanishi va Customer Simulator | `src/shared/`, chat REST API va `NEXT_PUBLIC_WS_URL` orqali `services/ws` bilan ishlaydi |
+| `src/features/restaurants/` | Super Admin va Restoran Admini uchun tenantlar va xodimlar boshqaruvi | `src/shared/` va `/api/restaurants`, `/api/staff` API laridan foydalanadi |
+| `src/server/` | Prisma mijozi, RBAC va multi-tenant guardlar (`requireRole`, `scopeByTenant`), biznes servislar, to‘lov adapter interfeysi | Barcha DB so‘rovlari shu yerda; `src/app/` va `src/features/` UI modullarini import qilmaydi |
+| `src/shared/` | `shadcn/ui` asosidagi umumiy komponentlar, Light/Dark tema, valyuta (`UZS`/`USD`) va vaqt (`Asia/Tashkent`) formatlash, API mijozi | Sahifa (`src/app/`) va funksiya (`src/features/`) modullarini import qilmaydi |
+| `services/ws/` | Alohida Node.js + Socket.IO real-time Chat servisi | `restaurantId` / `conversationId` xonalari bo‘yicha xabar uzatadi; `src/app/` UI ga bog‘lanmaydi |
+
+## 4. Ma’lumotlar va biznes qoidalari
+
+- **Obyektlar va asosiy maydonlar:**
+  - `Restaurant` — `id`, `name`, `slug` (unique), `currency` (`UZS` | `USD`, standart `UZS`), `timezone` (standart `Asia/Tashkent`), `isActive`, `createdAt`.
+  - `User` — `id`, `restaurantId` (`SUPER_ADMIN` uchun `null`), `email` (unique), `passwordHash`, `fullName`, `role`, `createdAt`.
+  - `Category` — `id`, `restaurantId`, `name`, `sortOrder`.
+  - `MenuItem` — `id`, `restaurantId`, `categoryId`, `name`, `description`, `price` (butun son), `imageUrl`, `isAvailable`, `createdAt`.
+  - `Order` — `id`, `restaurantId`, `orderNumber`, `customerName`, `customerPhone`, `courierId` (ixtiyoriy `User`), `status`, `totalAmount`, `scheduledAt` (ixtiyoriy), `createdAt`, `updatedAt`. `OrderItem` (`id`, `orderId`, `menuItemId`, `quantity`, `unitPrice`) orqali taomlarga bog‘lanadi.
+  - `Wallet` — `id`, `restaurantId` (unique), `balance` (butun son), `currency`, `updatedAt`.
+  - `WalletTransaction` — `id`, `walletId`, `orderId` (ixtiyoriy, unique kredit uchun), `type` (`CREDIT` | `DEBIT`), `amount`, `provider` (`INTERNAL` | `PAYME` | `CLICK` | `STRIPE`), `status` (`COMPLETED` | `PENDING` | `FAILED`), `createdAt`.
+  - `CalendarEvent` — `id`, `restaurantId`, `orderId` (ixtiyoriy), `type` (`RESERVATION` | `ORDER_SCHEDULE` | `KITCHEN_DELIVERY`), `title`, `guestCount` (ixtiyoriy), `startsAt`, `endsAt`, `status`.
+  - `ChatConversation` va `ChatMessage` — `ChatConversation` (`id`, `restaurantId`, `customerName`, `customerRef`, `status`, `updatedAt`); `ChatMessage` (`id`, `conversationId`, `senderType` (`CUSTOMER` | `STAFF`), `senderId` (ixtiyoriy), `body`, `createdAt`).
+
+- **Rollar va ruxsat chegaralari (RBAC):**
+  - `SUPER_ADMIN` — Platforma egasi; barcha restoranlarni ko‘radi, yangi restoran va admin yaratadi.
+  - `RESTAURANT_ADMIN` — Faqat o‘z `restaurantId` siga tegishli barcha modullarni (Dashboard, Buyurtmalar, Menyu, Xodimlar, Wallet, Kalendar, Chat) to‘liq ko‘radi va o‘zgartiradi.
+  - `CASHIER` — O‘z restoranidagi buyurtmalarni qabul/tasdiqlash/bekor qilish, kalendar tadbirlari va chat xabarlarini boshqaradi.
+  - `CHEF` — O‘z restoranidagi buyurtmalarni ko‘radi va statusni faqat `CONFIRMED -> PREPARING -> READY` oralig‘ida o‘zgartiradi.
+  - `COURIER` — O‘z restoranidagi tayyor/biriktirilgan buyurtmalarni ko‘radi va statusni faqat `READY -> ON_DELIVERY -> DELIVERED` oralig‘ida o‘zgartiradi.
+
+- **Biznes qoidalari:**
+  - *Tenant izolyatsiyasi:* Server `userId`, `restaurantId` va `role` ni faqat Auth.js sessiyasidan oladi. So‘rovda boshqa `restaurantId` dagi yozuvga murojaat qilinsa, server `403` (yoki `404`) qaytaradi.
+  - *Buyurtma holatlari zanjiri:* `PENDING -> CONFIRMED -> PREPARING -> READY -> ON_DELIVERY -> DELIVERED`; `CANCELLED` holatiga faqat `DELIVERED` dan oldingi bosqichlarda o‘tish mumkin. Noto‘g‘ri o‘tishda server `422` qaytaradi.
+  - *Wallet kirim qoidasi:* Buyurtma `DELIVERED` holatiga o‘tganda bitta Prisma `$transaction` ichida `WalletTransaction` (`CREDIT`, `INTERNAL`) yaratiladi va `Wallet.balance` oshiriladi (`orderId` bo‘yicha ikki marta kirim yozilishi bloklanadi). Kelajakda Payme/Click/Stripe ulash uchun `PaymentProvider` adapter interfeysi ishlatiladi.
+  - *Vaqt va kalendar qoidasi:* Barcha vaqtlar UTC da saqlanadi va interfeysda restoranning `timezone` sozlamasi (standart `Asia/Tashkent`) bo‘yicha ko‘rsatiladi. `CalendarEvent` da `endsAt > startsAt` bo‘lishi shart.
+
+## 5. Asosiy jarayon va API
+
+1. **Buyurtma statusini o‘zgartirish (`PATCH /api/orders/[id]/status`):**
+   - *Kirish:* Foydalanuvchi interfeysdan yangi `status` yuboradi.
+   - *Tekshiruv:* Server sessiyadan `restaurantId` va `role` ni oladi; buyurtma shu restoranga tegishli ekanini, rol ruxsatini va status o‘tish zanjiri to‘g‘riligini tekshiradi.
+   - *Saqlash va javob:* Prisma tranzaksiyasida `Order.status` yangilanadi; agar `DELIVERED` bo‘lsa, `Wallet` ga kirim yoziladi. `200 OK` bilan yangilangan buyurtma qaytariladi.
+   - *Xatolik:* Ruxsatsiz rol uchun `403`, noto‘g‘ri status o‘tishi uchun `422` qaytadi; interfeys xabarni ko‘rsatib eski holatni saqlab qoladi.
+
+2. **Menyu taomini qo‘shish/tahrirlash (`POST /api/menu/items`, `PATCH /api/menu/items/[id]`):**
+   - *Kirish:* `RESTAURANT_ADMIN` formani (`name`, `categoryId`, `price`, `isAvailable`) yuboradi; interfeys maydonlarni tekshiradi.
+   - *Tekshiruv va saqlash:* Server `price > 0` va `categoryId` joriy `restaurantId` ga tegishliligini tekshirib saqlaydi.
+   - *Javob va xatolik:* `201 Created` (yoki `200 OK`) bilan ro‘yxat yangilanadi; `422` bo‘lsa forma ochiq qoladi va xato tegishli maydon yonida chiqadi.
+
+3. **Kalendar tadbirini saqlash (`POST /api/calendar/events`):**
+   - *Kirish:* `type`, `title`, `startsAt`, `endsAt`, `guestCount` yuboriladi.
+   - *Tekshiruv va saqlash:* Interfeys va server `endsAt > startsAt` ekanini tekshiradi, UTC ga o‘girib saqlaydi.
+   - *Javob va xatolik:* `201 Created` qaytaradi; `422` bo‘lsa forma ochiq qolib xato maydon yonida ko‘rinadi.
+
+4. **Real-time Chat xabar yuborish (`POST /api/chat/conversations/[id]/messages` + `services/ws`):**
+   - *Kirish:* Xodim chat oynasida xabar yuboradi.
+   - *Tekshiruv va saqlash:* Server sessiya va `restaurantId` ni tekshiradi, `ChatMessage` ni PostgreSQL ga saqlaydi, so‘ng `WS_INTERNAL_SECRET` bilan `services/ws` ga xabar yuboradi.
+   - *Javob va xatolik:* `201 Created` qaytadi va `services/ws` Socket.IO orqali `conversationId` xonasidagi mijoz/admin oynalariga xabarni real vaqtda yetkazadi.
+
+## 6. AI bilan ishlash tartibi
+
+1. Vazifaga tegishli kod, test va sozlamalarni o‘qi. Hujjat bilan kod farq qilsa, farqni ko‘rsat.
+2. Qaysi fayllar nima uchun o‘zgarishini qisqa yoz. Mavjud yechimlarni qayta ishlat.
+3. Faqat vazifaga tegishli joylarni o‘zgartir. Ochiq savol API yoki saqlangan ma’lumotga ta’sir qilsa, qarorni aniqlashtir.
+4. Tegishli testlarni bajar. Yakunda o‘zgarishlar, natijalar va tekshirilmagan joylarni ayt.
+5. Modul chegarasi, API yoki muhim qoida o‘zgarsa, shu hujjatni ham yangila.
+
+## 7. Ishni qabul qilish mezonlari
+
+- **Test —** `npm test` (Vitest).
+- **Kod uslubini tekshirish —** `npm run lint` (ESLint) va `npx tsc --noEmit`.
+- **Loyihani yig‘ish —** `npm run build` (`next build`).
+- **Muvaffaqiyatli holat:** Buyurtma `DELIVERED` ga o‘tkazilgach, sahifa qayta ochilganda ham yangi status ko‘rinadi va `Wallet` balansiga buyurtma summasi bir marta qo‘shiladi; Chat xabari boshqa oynada sahifa yangilanmasdan chiqadi.
+- **Xato holati:** Kalendarda `endsAt <= startsAt` yuborilsa yoki buyurtma ruxsatsiz statusga o‘tkazilsa, server `422` qaytaradi va bazaga yozuv qo‘shilmaydi/o‘zgartirilmaydi.
+- **Ruxsatlar:** `CHEF` roli menyu yoki `Wallet` ni o‘zgartirishga urinsa, yoxud bir restoran admini boshqa `restaurantId` dagi buyurtmani so‘rasa, server `403` (yoki `404`) qaytaradi.
+
+## 8. Qarorlar va ochiq savollar
+
+- **Tasdiqlangan:**
+  - *2026-12-22* — Ko‘p restoranli (Multi-tenant SaaS) arxitektura va 5 ta rol (`SUPER_ADMIN`, `RESTAURANT_ADMIN`, `CASHIER`, `CHEF`, `COURIER`); sabab: restoranlar o‘z xodimlarini mustaqil boshqarishi uchun; oqibat: barcha DB so‘rovlari `restaurantId` bilan chegaralanadi.
+  - *2026-12-22* — Next.js App Router + Tailwind + shadcn/ui + Recharts + Auth.js v5 + Prisma + PostgreSQL (Docker Compose) + `services/ws` (Socket.IO); sabab: yagona TypeScript stekida tezkor rivojlantirish va tashqi obunasiz real-time Chat; oqibat: loyiha Next.js va alohida `services/ws` jarayonidan iborat bo‘ladi.
+  - *2026-12-22* — Buyurtma `DELIVERED` bo‘lganda `Wallet` ga avtomatik kirim yozilishi va to‘lov shlyuzlari (Payme, Click, Stripe) uchun adapter interfeysi tayyorlanishi; sabab: v1 da real to‘lovsiz ham moliyaviy oqimni to‘liq ishlatish; oqibat: keyingi versiyada shlyuzlar asosiy logikani buzmasdan ulanadi.
+- **Ochiq:**
+  - *Mijoz chat oynasi va ulanish oqimi* — v1 da mijoz tomonidan xabar kelishini tekshirish uchun ochiq mijoz chat havolasi yoki test simulyatori qilinadimi? (Chat moduli bosqichida hal qilinadi).
+  - *Payme / Click / Stripe kalitlari va webhook talablari* — v2 da real to‘lov integratsiyasi boshlanganda hal qilinadi.

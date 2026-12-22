@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sedap_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sedap
+      POSTGRES_PASSWORD: sedap_dev_password
+      POSTGRES_DB: sedap
+    ports:
+      - "5432:5432"
+    volumes:
+      - sedap_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sedap -d sedap"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sedap_pgdata:
